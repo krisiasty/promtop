@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -197,10 +198,25 @@ func (m *Model) statusLine(w int, b body, matches int) string {
 	return r.String(w)
 }
 
+// dateHint names what t switches timestamps to.
+func (m *Model) dateHint() hint {
+	if m.showDates {
+		return hint{"t", "ages"}
+	}
+	return hint{"t", "dates"}
+}
+
 func (m *Model) viewHints() []hint {
 	switch m.view {
 	case ViewTable:
-		return []hint{{"↑ ↓", "move"}, {"PgUp/Dn", "page"}, {"+/-", "window"}, {"space", "pin"}, {"a", "all/pinned"}, {"/", "filter"}, {"s", "sort"}, {"r", "rate"}, {"enter", "details"}}
+		hs := []hint{{"↑ ↓", "move"}, {"PgUp/Dn", "page"}, {"+/-", "window"}, {"space", "pin"}, {"a", "all/pinned"}, {"/", "filter"}, {"s", "sort"}, {"r", "rate"}, {"enter", "details"}}
+		rows := m.rows()
+		if s, _ := m.selected(rows); s != nil && isTime(s) {
+			hs[slices.Index(hs, hint{"r", "rate"})] = m.dateHint() // rates are for counters
+		} else if slices.ContainsFunc(rows, isTime) {
+			hs = append(hs, m.dateHint())
+		}
+		return hs
 	case ViewHistory:
 		return []hint{{"↑ ↓", "scroll"}, {"PgUp/Dn", "page"}, {"+/-", "window"}, {"[ ]", "series"}, {"enter", "details"}, {"r", "rate"}, {"space", "pin"}}
 	case ViewGraph:
@@ -220,11 +236,16 @@ func (m *Model) viewHints() []hint {
 		}
 		return []hint{{"↑ ↓", "histogram"}, {"+/-", "window"}, {"m", mode}, {"c", scope}}
 	case ViewSeries:
+		var date []hint
+		if fams := m.families(); len(fams) > 0 && fams[clamp(m.famIdx, 0, len(fams)-1)].Unit == format.Timestamp &&
+			(m.w >= 146 || m.famOpen) { // the narrow family list shows no values
+			date = []hint{m.dateHint()}
+		}
 		switch {
 		case m.w >= 146:
-			return []hint{{"↑ ↓", "family"}, {"PgUp/Dn", "page"}, {"+/-", "window"}}
+			return append([]hint{{"↑ ↓", "family"}, {"PgUp/Dn", "page"}, {"+/-", "window"}}, date...)
 		case m.famOpen:
-			return []hint{{"esc", "back"}, {"↑ ↓", "prev/next"}, {"PgUp/Dn", "page"}}
+			return append([]hint{{"esc", "back"}, {"↑ ↓", "prev/next"}, {"PgUp/Dn", "page"}}, date...)
 		}
 		return []hint{{"↑ ↓", "family"}, {"PgUp/Dn", "page"}, {"enter", "open"}}
 	case ViewRaw:

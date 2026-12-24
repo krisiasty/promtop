@@ -156,7 +156,7 @@ func (m *Model) familyDetail(fi *store.FamilyInfo, w int, wide bool) []string {
 	switch {
 	case fi.Type.IsHistogram():
 		panel = m.bucketRateBox(fi, w)
-	case len(fi.LabelNames) == 2:
+	case len(fi.LabelNames) == 2 && fi.Unit != format.Timestamp: // a sum of times means nothing
 		panel = m.pivotBox(fi, w)
 	}
 	if panel == nil {
@@ -322,7 +322,8 @@ func (m *Model) pivotBox(fi *store.FamilyInfo, maxW int) []string {
 func (m *Model) seriesListBox(fi *store.FamilyInfo, w int) []string {
 	th := &m.th
 	title := "value"
-	if len(fi.LabelNames) > 0 {
+	allLabels := fi.Unit == format.Timestamp && len(fi.LabelNames) > 1
+	if len(fi.LabelNames) > 0 && !allLabels {
 		title = "series by " + fi.LabelNames[0]
 	}
 	if len(fi.Series) > seriesListMax {
@@ -331,6 +332,9 @@ func (m *Model) seriesListBox(fi *store.FamilyInfo, w int) []string {
 	b := box{w: w, pad: 1, title: title, titleStyle: th.dim, border: th.line}
 	in := b.inner()
 	key := func(s *store.Series) string {
+		if allLabels {
+			return expo.LabelString(s.Labels)
+		}
 		if len(fi.LabelNames) > 0 {
 			if v, ok := labelValue(s.Labels, fi.LabelNames[0]); ok {
 				return fi.LabelNames[0] + "=\"" + v + "\""
@@ -342,12 +346,16 @@ func (m *Model) seriesListBox(fi *store.FamilyInfo, w int) []string {
 	for _, s := range fi.Series[:min(len(fi.Series), seriesListMax)] {
 		keyW = max(keyW, format.Width(key(s)))
 	}
-	keyW = min(keyW, in-27) // 12-cell value, 3-cell gap, at least 12 trend cells
-	trendW := in - keyW - 15
+	valW := 12
+	if m.showDates && fi.Unit == format.Timestamp {
+		valW = format.DateWidth + 1
+	}
+	keyW = min(keyW, in-valW-15) // 3-cell gap, at least 12 trend cells
+	trendW := in - keyW - valW - 3
 	var rateFrom, rateTo uint64
 	var rateTimes []time.Time
 	for _, s := range fi.Series[:min(len(fi.Series), seriesListMax)] {
-		v := m.num(s.Last(), s.Unit)
+		v := m.cell(s.Last(), s.Unit)
 		if s.Type == expo.Counter {
 			if rateTimes == nil {
 				rateFrom, rateTo, rateTimes = m.minuteRateWindow()
@@ -355,7 +363,7 @@ func (m *Model) seriesListBox(fi *store.FamilyInfo, w int) []string {
 			v = format.SI(stats.Rate1m(s.Values(rateFrom, rateTo), rateTimes)) + "/s"
 		}
 		disp, _ := m.values(s)
-		b.lines = append(b.lines, (&row{}).left(key(s), keyW, th.fg).right(v, 12, th.hiBold).space(3).
+		b.lines = append(b.lines, (&row{}).left(key(s), keyW, th.fg).right(v, valW, th.hiBold).space(3).
 			add(format.Spark(disp, trendW, math.NaN(), math.NaN()), th.cyan).String(in))
 	}
 	return b.render()

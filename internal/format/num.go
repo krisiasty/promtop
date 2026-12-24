@@ -295,21 +295,50 @@ func fixed(v float64, prec int) string { return strconv.FormatFloat(v, 'f', prec
 // IsEpoch reports whether v looks like Unix epoch seconds (≥ 1e9, finite).
 func IsEpoch(v float64) bool { return v >= 1e9 && !math.IsInf(v, 1) }
 
+// DateWidth is the widest a Timestamp renders as by Value: "2006-01-02 15:04".
+const DateWidth = 16
+
 // Value formats v like Num, except that epoch-like Timestamp values render as
-// a compact local time relative to now: "15:04:05" on the same day, "Jan 02"
-// in the same year, "Jan 2006" otherwise.
+// a local time: "15:04:05" when now is the same day, else "2006-01-02 15:04".
 func Value(v float64, u Unit, now time.Time) string {
 	if u != Timestamp || !IsEpoch(v) {
 		return Num(v, u)
 	}
 	t, n := epoch(v).Local(), now.Local()
-	switch {
-	case t.Year() == n.Year() && t.YearDay() == n.YearDay():
+	if t.Year() == n.Year() && t.YearDay() == n.YearDay() {
 		return t.Format("15:04:05")
-	case t.Year() == n.Year():
-		return t.Format("Jan 02")
 	}
-	return t.Format("Jan 2006")
+	return t.Format("2006-01-02 15:04")
+}
+
+// Age formats epoch-like Timestamp values as their distance from now in at
+// most 8 cells: "−5m12s" in the past, "+34d14h" in the future. Anything else,
+// such as the 0 many exporters use for "never", formats like Value.
+func Age(v float64, now time.Time) string {
+	if !IsEpoch(v) {
+		return Num(v, Timestamp)
+	}
+	d, sign := now.Sub(epoch(v)), Minus
+	if d < 0 {
+		d, sign = -d, "+"
+	}
+	const day = 24 * time.Hour
+	switch {
+	case d < time.Second/2:
+		return "now"
+	case d >= 1000*day: // hours would not fit
+		d = d.Truncate(day)
+	}
+	return sign + Dur(d)
+}
+
+// Spread formats a distance between values, such as a standard deviation,
+// like Num; between Timestamps it is a duration ("16h12m"), not a time.
+func Spread(v float64, u Unit) string {
+	if u != Timestamp || math.IsNaN(v) || v < 60 {
+		return Num(v, u)
+	}
+	return Dur(time.Duration(v * float64(time.Second)))
 }
 
 // Delta formats a difference like Signed; Timestamp deltas render as signed

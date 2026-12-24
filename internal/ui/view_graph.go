@@ -17,7 +17,11 @@ func (m *Model) viewGraph(lay layout, rows []*store.Series) body {
 	vals, times := m.values(s)
 	x := m.plotStats(s, vals) // Graph plots per-scrape means, not bucket bounds.
 	u := m.unit(s)
-	wc := lay.w - 14
+	axW := 10 // y-axis labels
+	if u == format.Timestamp {
+		axW = format.DateWidth
+	}
+	wc := lay.w - axW - 4
 	hc := max(4, lay.h-8)
 	mode := s.Type.String()
 	if s.Hist != nil {
@@ -54,17 +58,20 @@ func (m *Model) viewGraph(lay layout, rows []*store.Series) body {
 				label, ax = m.num(hi-float64(i)/float64(hc-1)*(hi-lo), u), " ┤"
 			}
 		}
-		lines = append(lines, (&row{}).right(label, 10, th.dim).add(ax, th.axis).add(ln, th.cyan).String(lay.w))
+		lines = append(lines, (&row{}).right(label, axW, th.dim).add(ax, th.axis).add(ln, th.cyan).String(lay.w))
 	}
 	ticks, labels := format.Axis(wc, m.window)
 	lines = append(lines,
-		(&row{}).space(10).add(" └", th.axis).add(ticks, th.axis).String(lay.w),
-		(&row{}).space(12).add(labels, th.dim).String(lay.w),
+		(&row{}).space(axW).add(" └", th.axis).add(ticks, th.axis).String(lay.w),
+		(&row{}).space(axW+2).add(labels, th.dim).String(lay.w),
 		"")
 	lg := &row{}
-	lg.space(12)
+	lg.space(axW + 2)
 	for i, kv := range [][2]string{{"cur", cur}, {"Δ", m.signed(x.Delta, u)}, {"min", m.num(x.Min, u)},
 		{"avg", m.num(x.Mean, u)}, {"max", m.num(x.Max, u)}, {"p95", m.num(x.P95, u)}, {"p99", m.num(x.P99, u)}} {
+		if u == format.Timestamp && lg.width()+4+format.Width(kv[0]+" "+kv[1]) > lay.w {
+			break // half a date is worse than none
+		}
 		if i > 0 {
 			lg.space(4)
 		}

@@ -94,6 +94,10 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 		m.setCursor(m.rows(), 0)
 	case "r":
 		m.showRate = !m.showRate
+	case "t":
+		if m.view == ViewTable || m.view == ViewSeries {
+			m.showDates = !m.showDates
+		}
 	case "w":
 		if m.view == ViewRaw {
 			m.rawWrap, m.rawOff = !m.rawWrap, 0
@@ -300,7 +304,7 @@ func (m *Model) detailPageSize() int {
 	if s.Hist != nil {
 		return m.bucketVisible(m.bodyHeight(), s)
 	}
-	return m.labVisible(m.bodyHeight(), fitLabels(m.w, s.Labels).rows)
+	return m.labVisible(m.bodyHeight(), fitLabels(m.w, s.Labels).rows, m.unit(s))
 }
 
 func (m *Model) togglePin() {
