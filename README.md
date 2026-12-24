@@ -26,7 +26,7 @@ sudo apk add --allow-untrusted promtop_<version>_linux_amd64.apk  # Alpine
 **Binaries:** every release also has a plain binary for macOS, Linux and
 Windows on amd64 and arm64, plus `checksums.txt`.
 
-**From source** (Go 1.27.1 or newer):
+**From source** (Go 1.27.5 or newer):
 
 ```sh
 go install github.com/krisiasty/promtop/cmd/promtop@latest
