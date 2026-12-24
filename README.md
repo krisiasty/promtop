@@ -84,6 +84,7 @@ cannot be forwarded to another endpoint.
 | `a` | all ↔ pinned only |
 | `s` | sort: name, current, Δ%, p99 |
 | `r` | counters as rate/s ↔ raw |
+| `t` | Table, Series: timestamps as ages (`−5m12s` ago, `+34d14h` ahead) ↔ dates |
 | `+` / `-` | increase / decrease the window (30s to 30m) |
 | `w` | cycle window presets (Raw: toggle wrap) |
 | `m` | Heatmap: by family ↔ by label set |

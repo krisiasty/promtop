@@ -133,13 +133,60 @@ func TestDurDays(t *testing.T) {
 	}
 }
 
+func TestAge(t *testing.T) {
+	now := time.Date(2026, 12, 24, 6, 43, 47, 0, time.Local)
+	at := func(d time.Duration) float64 { return float64(now.Add(d).Unix()) }
+	const day = 24 * time.Hour
+	for _, c := range []struct {
+		v    float64
+		want string
+	}{
+		{at(34*day + 14*time.Hour + 33*time.Minute), "+34d14h"},
+		{at(-5*time.Minute - 12*time.Second), Minus + "5m12s"},
+		{at(-3*day - 4*time.Hour), Minus + "3d4h"},
+		{at(0), "now"},
+		{at(-999*day - 23*time.Hour), Minus + "999d23h"},
+		{at(-1234*day - 14*time.Hour), Minus + "1234d"}, // hours no longer fit a table cell
+		{0, "0"}, // "never": not epoch-like, as in Value
+		{42, "42.00s"},
+		{math.NaN(), "—"},
+		{math.Inf(1), "+Inf"},
+	} {
+		got := Age(c.v, now)
+		if got != c.want {
+			t.Errorf("Age(%v) = %q, want %q", c.v, got, c.want)
+		}
+		if Width(got) > 8 {
+			t.Errorf("Age(%v) = %q does not fit 8 cells", c.v, got)
+		}
+	}
+}
+
+func TestSpread(t *testing.T) {
+	for _, c := range []struct {
+		v    float64
+		u    Unit
+		want string
+	}{
+		{58323.21, Timestamp, "16h12m"},
+		{12.5, Timestamp, "12.50s"},
+		{0, Timestamp, "0"},
+		{math.NaN(), Timestamp, "—"},
+		{58323.21, Seconds, "58323.21s"}, // other units unchanged
+	} {
+		if got := Spread(c.v, c.u); got != c.want {
+			t.Errorf("Spread(%v, %v) = %q, want %q", c.v, c.u, got, c.want)
+		}
+	}
+}
+
 func TestTimestamps(t *testing.T) {
 	now := time.Date(2026, 9, 26, 12, 36, 59, 0, time.Local)
 	epoch := func(t time.Time) float64 { return float64(t.Unix()) }
 	checks := []struct{ got, want string }{
 		{Value(epoch(now.Add(-time.Hour)), Timestamp, now), "11:36:59"},
-		{Value(epoch(time.Date(2026, 9, 21, 13, 33, 20, 0, time.Local)), Timestamp, now), "Sep 21"},
-		{Value(epoch(time.Date(2027, 3, 1, 0, 0, 0, 0, time.Local)), Timestamp, now), "Mar 2027"},
+		{Value(epoch(time.Date(2026, 9, 21, 13, 33, 20, 0, time.Local)), Timestamp, now), "2026-09-21 13:33"},
+		{Value(epoch(time.Date(2027, 3, 1, 0, 0, 0, 0, time.Local)), Timestamp, now), "2027-03-01 00:00"},
 		{Value(42, Timestamp, now), "42.00s"}, // not epoch-like: plain seconds
 		{Value(math.NaN(), Timestamp, now), "—"},
 		{Value(1.5, Seconds, now), "1.50s"}, // other units unchanged

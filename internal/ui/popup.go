@@ -35,11 +35,22 @@ func (m *Model) bodyHeight() int {
 	return h
 }
 
-func statCols(w int) int {
-	if w >= 100 {
+// statCols is how many statistics the details popup shows per row; full dates
+// need wider ones.
+func statCols(w int, u format.Unit) int {
+	switch {
+	case u == format.Timestamp && w >= 102:
+		return 3
+	case u != format.Timestamp && w >= 100:
 		return 4
 	}
 	return 2
+}
+
+// statRows is the height of the details popup's 14 statistics.
+func statRows(w int, u format.Unit) int {
+	n := statCols(w, u)
+	return (14 + n - 1) / n
 }
 
 // labelFit is how the details popup lays out a series' labels: two per row
@@ -73,9 +84,8 @@ func fitLabels(w int, ls []expo.Label) labelFit {
 
 // labVisible is how many of rows label rows the details popup shows: as many
 // as the body height leaves room for, at least one.
-func (m *Model) labVisible(bodyH, rows int) int {
-	statRows := (14 + statCols(m.w) - 1) / statCols(m.w)
-	return clamp(bodyH-(12+statRows), 1, max(1, rows))
+func (m *Model) labVisible(bodyH, rows int, u format.Unit) int {
+	return clamp(bodyH-(12+statRows(m.w, u)), 1, max(1, rows))
 }
 
 func (m *Model) labMax() int {
@@ -90,7 +100,7 @@ func (m *Model) labMax() int {
 		return max(0, len(s.Hist.LE)-m.bucketVisible(m.bodyHeight(), s))
 	}
 	rows := fitLabels(m.w, s.Labels).rows
-	return max(0, rows-m.labVisible(m.bodyHeight(), rows))
+	return max(0, rows-m.labVisible(m.bodyHeight(), rows, m.unit(s)))
 }
 
 // labHMax is how far ← → can scroll the selected series' label values.
@@ -117,8 +127,7 @@ func (m *Model) bucketVisible(bodyH int, s *store.Series) int {
 // bucketSpace is the body height left for bucket rows once the popup's other
 // parts (and the buckets box's borders and header) are placed.
 func (m *Model) bucketSpace(bodyH int, s *store.Series) int {
-	statRows := (14 + statCols(m.w) - 1) / statCols(m.w)
-	return bodyH - (15 + statRows + histLabelRows(fitLabels(m.w, s.Labels).rows))
+	return bodyH - (15 + statRows(m.w, m.unit(s)) + histLabelRows(fitLabels(m.w, s.Labels).rows))
 }
 
 func (m *Model) detailsPopup(lay layout, s *store.Series, idx, n int) []string {
@@ -162,13 +171,13 @@ func (m *Model) detailsPopup(lay layout, s *store.Series, idx, n int) []string {
 	sb := box{w: inner, pad: 1, title: title, titleStyle: th.dim, border: th.line}
 	sb.lines = grid([][2]string{
 		{"current", m.num(x.Cur, u)}, {"min", m.num(x.Min, u)}, {"previous", m.num(x.Prev, u)}, {"max", m.statMax(s, x.Max, u)},
-		{"delta", m.signed(x.Delta, u)}, {"mean", m.num(x.Mean, u)}, {"median", m.num(x.Median, u)}, {"stddev", m.num(x.Stddev, u)},
+		{"delta", m.signed(x.Delta, u)}, {"mean", m.num(x.Mean, u)}, {"median", m.num(x.Median, u)}, {"stddev", format.Spread(x.Stddev, u)},
 		{"p90", m.num(x.P90, u)}, {"p95", m.num(x.P95, u)}, {"p99", m.num(x.P99, u)}, samples,
 		{"last change", m.lastChange(s)}, raw, // first in its row: the widest value gets the wider column
-	}, statCols(lay.w), sb.inner(), 11, th.dim, th.hi)
+	}, statCols(lay.w, u), sb.inner(), 11, th.dim, th.hi)
 	lines = append(lines, sb.render()...)
 
-	lv := m.labVisible(lay.h, lf.rows)
+	lv := m.labVisible(lay.h, lf.rows, u)
 	lo := clamp(m.labOff, 0, max(0, lf.rows-lv))
 	if s.Hist != nil {
 		lv, lo = histLabelRows(lf.rows), 0

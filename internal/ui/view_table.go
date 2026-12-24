@@ -2,6 +2,7 @@ package ui
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -11,19 +12,21 @@ import (
 )
 
 type tableCols struct {
-	prev, min, max, p50, p95, trend bool
-	name                            int
+	prev, min, max, avg, p50, p95, p99, trend bool
+
+	name, curW, prevW, statW int
 }
 
 // tableLayout applies the column priorities: ≥146 all columns, ≥100 drops
 // PREV, P50, P95 and TREND, below 100 also MIN and MAX. NAME takes the rest.
 func tableLayout(w int) tableCols {
-	c := tableCols{prev: w >= 146, p50: w >= 146, p95: w >= 146, trend: w >= 146, min: w >= 100, max: w >= 100}
-	c.name = w - 3 - 4 - 11 - 10 - 9 - 9 // mark, TYP, CURRENT, Δ, AVG, P99
+	c := tableCols{prev: w >= 146, p50: w >= 146, p95: w >= 146, trend: w >= 146, min: w >= 100, max: w >= 100,
+		avg: true, p99: true, curW: 11, prevW: 10, statW: 9}
+	c.name = w - 3 - 4 - c.curW - 10 - 2*c.statW // mark, TYP, CURRENT, Δ, AVG, P99
 	for _, col := range []struct {
 		on bool
 		w  int
-	}{{c.prev, 10}, {c.min, 9}, {c.max, 9}, {c.p50, 9}, {c.p95, 9}, {c.trend, 18}} {
+	}{{c.prev, c.prevW}, {c.min, c.statW}, {c.max, c.statW}, {c.p50, c.statW}, {c.p95, c.statW}, {c.trend, 18}} {
 		if col.on {
 			c.name -= col.w
 		}
@@ -31,9 +34,34 @@ func tableLayout(w int) tableCols {
 	return c
 }
 
+// dateNameMin is the NAME width kept when full dates widen the other columns.
+const dateNameMin = 34
+
+// dateLayout is tableLayout with every value column wide enough for a full
+// date. Columns are added in priority order while NAME keeps dateNameMin.
+func dateLayout(w int) tableCols {
+	const cw = format.DateWidth + 1
+	c := tableCols{curW: cw, prevW: cw, statW: cw}
+	c.name = w - 3 - 4 - cw - 10 // mark, TYP, CURRENT, Δ
+	for _, col := range []struct {
+		on *bool
+		w  int
+	}{{&c.min, cw}, {&c.max, cw}, {&c.avg, cw}, {&c.p99, cw}, {&c.trend, 18}, {&c.prev, cw}, {&c.p95, cw}, {&c.p50, cw}} {
+		if c.name-col.w < dateNameMin {
+			break
+		}
+		*col.on = true
+		c.name -= col.w
+	}
+	return c
+}
+
 func (m *Model) viewTable(lay layout, rows []*store.Series) body {
 	th := &m.th
 	c := tableLayout(lay.w)
+	if m.showDates && slices.ContainsFunc(rows, isTime) {
+		c = dateLayout(lay.w)
+	}
 	vis := lay.h - 1
 	_, cur := m.selected(rows)
 	off := clampOffset(cur, vis, len(rows))
@@ -46,9 +74,9 @@ func (m *Model) viewTable(lay layout, rows []*store.Series) body {
 	}
 	h := &row{}
 	h.space(3).left("NAME"+ind(sk == SortName, " ▲"), c.name, th.dim).left("TYP", 4, th.dim).
-		right("CURRENT"+ind(sk == SortCurrent, " ▼"), 11, th.dim)
+		right("CURRENT"+ind(sk == SortCurrent, " ▼"), c.curW, th.dim)
 	if c.prev {
-		h.right("PREV", 10, th.dim)
+		h.right("PREV", c.prevW, th.dim)
 	}
 	delta := "Δ"
 	if sk == SortDeltaPct {
@@ -56,19 +84,23 @@ func (m *Model) viewTable(lay layout, rows []*store.Series) body {
 	}
 	h.right(delta, 10, th.dim)
 	if c.min {
-		h.right("MIN", 9, th.dim)
+		h.right("MIN", c.statW, th.dim)
 	}
 	if c.max {
-		h.right("MAX", 9, th.dim)
+		h.right("MAX", c.statW, th.dim)
 	}
-	h.right("AVG", 9, th.dim)
+	if c.avg {
+		h.right("AVG", c.statW, th.dim)
+	}
 	if c.p50 {
-		h.right("P50", 9, th.dim)
+		h.right("P50", c.statW, th.dim)
 	}
 	if c.p95 {
-		h.right("P95", 9, th.dim)
+		h.right("P95", c.statW, th.dim)
 	}
-	h.right("P99"+ind(sk == SortP99, " ▼"), 9, th.dim)
+	if c.p99 {
+		h.right("P99"+ind(sk == SortP99, " ▼"), c.statW, th.dim)
+	}
 	if c.trend {
 		h.space(2).add("TREND", th.dim)
 	}
@@ -104,9 +136,9 @@ func (m *Model) tableRow(s *store.Series, selected, stale bool, now time.Time, c
 	name, labels := splitName(s.Name, expo.LabelString(s.Labels), c.name-1)
 	r.add(name, th.fg).add(labels, th.dim).space(c.name - format.Width(name) - format.Width(labels))
 	tag, tst := th.typeTag(s.Type)
-	r.left(tag, 4, tst).right(m.num(x.Cur, u), 11, th.hiBold)
+	r.left(tag, 4, tst).right(m.cell(x.Cur, u), c.curW, th.hiBold)
 	if c.prev {
-		r.right(m.num(x.Prev, u), 10, th.prev)
+		r.right(m.cell(x.Prev, u), c.prevW, th.prev)
 	}
 	d, dst := m.signed(x.Delta, u), th.dim
 	switch {
@@ -118,13 +150,17 @@ func (m *Model) tableRow(s *store.Series, selected, stale bool, now time.Time, c
 		dst = th.red
 	}
 	r.right(d, 10, dst)
+	statMax := m.cell(x.Max, u)
+	if s.Hist != nil {
+		statMax = m.statMax(s, x.Max, u)
+	}
 	for _, col := range []struct {
 		on bool
 		v  string
-	}{{c.min, m.num(x.Min, u)}, {c.max, m.statMax(s, x.Max, u)}, {true, m.num(x.Mean, u)}, {c.p50, m.num(x.P50, u)},
-		{c.p95, m.num(x.P95, u)}, {true, m.num(x.P99, u)}} {
+	}{{c.min, m.cell(x.Min, u)}, {c.max, statMax}, {c.avg, m.cell(x.Mean, u)}, {c.p50, m.cell(x.P50, u)},
+		{c.p95, m.cell(x.P95, u)}, {c.p99, m.cell(x.P99, u)}} {
 		if col.on {
-			r.right(col.v, 9, th.stat)
+			r.right(col.v, c.statW, th.stat)
 		}
 	}
 	if c.trend {

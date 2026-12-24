@@ -110,6 +110,7 @@ type Model struct {
 	labHOff        int // details popup: cells the label values are scrolled left
 	onlyPinned     bool
 	showRate       bool
+	showDates      bool // Table and Series show timestamps as dates, not ages
 	paused         bool
 	sort           SortKey
 	window         time.Duration

@@ -62,6 +62,16 @@ func (m *Model) historyMaxOff() int {
 	return max(0, len(entries)-m.pageSize())
 }
 
+// historyCols are the widths of History's VALUE and RANGE columns, which share
+// 40 cells: full dates take some of the bar's.
+func historyCols(u format.Unit) (valW, barW int) {
+	valW = 12
+	if u == format.Timestamp {
+		valW = format.DateWidth + 2
+	}
+	return valW, 40 - valW
+}
+
 func (m *Model) viewHistory(lay layout, rows []*store.Series) body {
 	th := &m.th
 	s, _ := m.selected(rows)
@@ -86,8 +96,9 @@ func (m *Model) viewHistory(lay layout, rows []*store.Series) body {
 	if ft := m.fullTime(s); ft != "" {
 		t.space(2).add(ft, th.fg)
 	}
-	hdr := (&row{}).right("AGE", 6, th.dim).space(2).left("TIME", 10, th.dim).right("VALUE", 12, th.dim).
-		right("Δ", 11, th.dim).right("Δ%", 9, th.dim).space(2).left("RANGE (window)", 28, th.dim).String(80)
+	valW, barW := historyCols(u)
+	hdr := (&row{}).right("AGE", 6, th.dim).space(2).left("TIME", 10, th.dim).right("VALUE", valW, th.dim).
+		right("Δ", 11, th.dim).right("Δ%", 9, th.dim).space(2).left("RANGE (window)", barW, th.dim).String(80)
 	left := append([]string{"", hdr}, m.historyRows(vals, ts, u, entries, lo, hi, off, vis)...)
 	var right []string
 	if wide {
@@ -116,6 +127,7 @@ func (m *Model) historyRows(vals []float64, ts []time.Time, u format.Unit, entri
 	lo, hi float64, off, limit int) []string {
 	th := &m.th
 	latest := m.st.LastTime()
+	valW, barW := historyCols(u)
 	var out []string
 	for j := off; j < min(len(entries), off+limit); j++ {
 		e := entries[j]
@@ -124,7 +136,7 @@ func (m *Model) historyRows(vals []float64, ts []time.Time, u format.Unit, entri
 			if e.gap == 1 {
 				word = "scrape"
 			}
-			out = append(out, (&row{}).space(52).add("⋯ "+strconv.Itoa(e.gap)+" "+word+" failed", th.amber).String(80))
+			out = append(out, (&row{}).space(80-barW).add("⋯ "+strconv.Itoa(e.gap)+" "+word+" failed", th.amber).String(80))
 			continue
 		}
 		i := e.i
@@ -137,7 +149,7 @@ func (m *Model) historyRows(vals []float64, ts []time.Time, u format.Unit, entri
 		if d := latest.Sub(ts[i]); d >= time.Second/2 {
 			age = "-" + format.Dur(d)
 		}
-		r.right(age, 6, th.dim).space(2).left(format.Clock(ts[i]), 10, th.prev).right(m.num(v, u), 12, th.hiBold)
+		r.right(age, 6, th.dim).space(2).left(format.Clock(ts[i]), 10, th.prev).right(m.num(v, u), valW, th.hiBold)
 		d, dp, dst := "", "", th.dim
 		if e.prev >= 0 {
 			p := vals[e.prev]
@@ -161,7 +173,7 @@ func (m *Model) historyRows(vals []float64, ts []time.Time, u format.Unit, entri
 		if hi > lo {
 			frac = (v - lo) / (hi - lo)
 		}
-		r.right(d, 11, dst).right(dp, 9, dst).space(2).add(format.Bar(frac, 28), th.cyan)
+		r.right(d, 11, dst).right(dp, 9, dst).space(2).add(format.Bar(frac, barW), th.cyan)
 		out = append(out, r.String(80))
 	}
 	return out
@@ -170,12 +182,16 @@ func (m *Model) historyRows(vals []float64, ts []time.Time, u format.Unit, entri
 func (m *Model) historyPanels(x stats.Stats, vals []float64, u format.Unit, pw int) []string {
 	th := &m.th
 	sb := box{w: pw, pad: 1, title: "stats · window " + windowLabel(m.window), titleStyle: th.dim, border: th.line}
+	ncol := 2
+	if u == format.Timestamp && sb.inner() < 57 { // two columns would cut full dates
+		ncol = 1
+	}
 	sb.lines = grid([][2]string{
 		{"current", m.num(x.Cur, u)}, {"min", m.num(x.Min, u)}, {"previous", m.num(x.Prev, u)},
 		{"max", m.num(x.Max, u)}, {"delta", m.signed(x.Delta, u)}, {"mean", m.num(x.Mean, u)},
-		{"median", m.num(x.Median, u)}, {"stddev", m.num(x.Stddev, u)}, {"p90", m.num(x.P90, u)},
+		{"median", m.num(x.Median, u)}, {"stddev", format.Spread(x.Stddev, u)}, {"p90", m.num(x.P90, u)},
 		{"p95", m.num(x.P95, u)}, {"p99", m.num(x.P99, u)}, {"samples", strconv.Itoa(x.N)},
-	}, 2, sb.inner(), 10, th.dim, th.hi)
+	}, ncol, sb.inner(), 10, th.dim, th.hi)
 	db := box{w: pw, pad: 1, title: "distribution · window", titleStyle: th.dim, border: th.line}
 	in := db.inner()
 	bins := stats.Distribution(vals, 10)
@@ -188,12 +204,21 @@ func (m *Model) historyPanels(x stats.Stats, vals []float64, u format.Unit, pw i
 		rangeW = in / 3
 		barW = in - rangeW - 6
 	}
+	label := func(b stats.Bin) string { return m.num(b.Lo, u) + " – " + m.num(b.Hi, u) }
+	if u == format.Timestamp {
+		rangeW = 2*format.DateWidth + 4
+		if in < rangeW+16 { // no room for both ends: name where the bin starts
+			rangeW = format.DateWidth + 3
+			label = func(b stats.Bin) string { return m.num(b.Lo, u) + " –" }
+		}
+		barW = in - rangeW - 6
+	}
 	for _, b := range bins {
 		bar := ""
 		if b.Count > 0 {
 			bar = format.Bar(float64(b.Count)/float64(most), barW-2)
 		}
-		db.lines = append(db.lines, (&row{}).left(m.num(b.Lo, u)+" – "+m.num(b.Hi, u), rangeW, th.prev).
+		db.lines = append(db.lines, (&row{}).left(label(b), rangeW, th.prev).
 			left(bar, barW, th.magenta).right(strconv.Itoa(b.Count), in-rangeW-barW, th.stat).String(in))
 	}
 	return append(sb.render(), db.render()...)

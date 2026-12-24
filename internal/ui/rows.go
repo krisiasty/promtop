@@ -221,14 +221,27 @@ func (m *Model) typeWord(s *store.Series) string {
 // relative to the model's clock.
 func (m *Model) num(v float64, u format.Unit) string { return format.Value(v, u, m.now()) }
 
+// cell formats a value for the Table and Series lists, where t switches
+// Timestamp values between ages (the default) and dates.
+func (m *Model) cell(v float64, u format.Unit) string {
+	if u == format.Timestamp && !m.showDates {
+		return format.Age(v, m.now())
+	}
+	return m.num(v, u)
+}
+
+// isTime reports whether s currently holds a point in time, rather than a
+// placeholder such as 0 for "never".
+func isTime(s *store.Series) bool { return s.Unit == format.Timestamp && format.IsEpoch(s.Last()) }
+
 // signed formats a delta for display; Timestamp deltas render as durations.
 func (m *Model) signed(d float64, u format.Unit) string { return format.Delta(d, u) }
 
 // fullTime is the "date time · age" text shown next to timestamp series, or
 // "" for other series.
 func (m *Model) fullTime(s *store.Series) string {
-	if v := s.Last(); s.Unit == format.Timestamp && format.IsEpoch(v) {
-		return format.TimeFull(v, m.now())
+	if isTime(s) {
+		return format.TimeFull(s.Last(), m.now())
 	}
 	return ""
 }
