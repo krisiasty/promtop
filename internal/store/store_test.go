@@ -816,12 +816,16 @@ func TestTimestampUnit(t *testing.T) {
 	apply(t, st, 0, "process_start_time_seconds 1790000000\n"+
 		"node_boot_time_seconds 1789000000\n"+
 		"job_last_success_timestamp_seconds 1790001000\n"+
+		"tls_cert_not_before 1789000000\n"+
+		"tls_cert_not_after 1790000000\n"+
 		"# TYPE busy_time_seconds_total counter\nbusy_time_seconds_total 12\n"+
 		"request_seconds 0.2\n")
 	want := map[string]format.Unit{
 		"process_start_time_seconds":         format.Timestamp,
 		"node_boot_time_seconds":             format.Timestamp,
 		"job_last_success_timestamp_seconds": format.Timestamp,
+		"tls_cert_not_before":                format.Timestamp,
+		"tls_cert_not_after":                 format.Timestamp,
 		"busy_time_seconds_total":            format.Seconds,
 		"request_seconds":                    format.Seconds,
 	}

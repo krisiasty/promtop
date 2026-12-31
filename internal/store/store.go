@@ -496,10 +496,13 @@ func unitOf(f *expo.Family) format.Unit {
 	case "seconds":
 		return format.Seconds
 	}
+	switch {
+	case strings.HasSuffix(f.Name, "_timestamp_seconds"), strings.HasSuffix(f.Name, "_time_seconds"),
+		strings.HasSuffix(f.Name, "_before"), strings.HasSuffix(f.Name, "_after"):
+		return format.Timestamp
+	}
 	n := strings.TrimSuffix(f.Name, "_total")
 	switch {
-	case n == f.Name && (strings.HasSuffix(n, "_timestamp_seconds") || strings.HasSuffix(n, "_time_seconds")):
-		return format.Timestamp // epoch seconds, e.g. process_start_time_seconds (not *_seconds_total counters)
 	case strings.HasSuffix(n, "_bytes"):
 		return format.Bytes
 	case strings.HasSuffix(n, "_seconds"):
